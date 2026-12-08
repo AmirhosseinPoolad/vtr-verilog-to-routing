@@ -248,7 +248,7 @@ bool macro_can_be_placed(const t_pl_macro& pl_macro,
         // Then check whether the location could still accommodate more blocks
         // Also check whether the member position is valid, and the member_z is allowed at that location on the grid
         if (member_pos.x < int(device_ctx.grid.width()) && member_pos.y < int(device_ctx.grid.height())
-            && is_tile_compatible(device_ctx.grid.get_physical_type({member_pos.x, member_pos.y, member_pos.layer}), block_type)
+            && is_sub_tile_compatible(device_ctx.grid.get_physical_type({member_pos.x, member_pos.y, member_pos.layer}), block_type, member_pos.sub_tile)
             && grid_blocks.block_at_location(member_pos) == ClusterBlockId::INVALID()) {
         } else {
             // Can't be placed here - skip to the next try

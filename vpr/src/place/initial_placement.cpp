@@ -1206,7 +1206,8 @@ bool try_place_macro_exhaustively(const t_pl_macro& pl_macro,
                         int subtile = regions[reg].get_sub_tile();
 
                         to_loc.sub_tile = subtile;
-                        if (grid_blocks.block_at_location(to_loc) == ClusterBlockId::INVALID()) {
+                        if (is_sub_tile_compatible(tile_type, block_type, subtile)
+                            && grid_blocks.block_at_location(to_loc) == ClusterBlockId::INVALID()) {
                             placed = try_place_macro(pl_macro, to_loc, blk_loc_registry);
 
                             if (placed) {

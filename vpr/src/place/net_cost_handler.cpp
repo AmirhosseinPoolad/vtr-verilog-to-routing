@@ -34,6 +34,7 @@
 #include "device_grid.h"
 #include "globals.h"
 #include "physical_types.h"
+#include "physical_types_util.h"
 #include "placer_state.h"
 #include "move_utils.h"
 #include "place_timing_update.h"
@@ -204,20 +205,32 @@ void NetCostHandler::update_net_bb_(const ClusterNetId net,
         }
     } else {
         //For large nets, update bounding box incrementally
-        int iblk_pin = placer_state_.blk_loc_registry().tile_pin_index(blk_pin);
+        int new_pin = placer_state_.blk_loc_registry().tile_pin_index(blk_pin);
 
         t_pl_loc block_loc = block_locs[blk].loc;
-        t_physical_tile_type_ptr blk_type = physical_tile_type(block_loc);
-        int pin_width_offset = blk_type->pin_width_offset[iblk_pin];
-        int pin_height_offset = blk_type->pin_height_offset[iblk_pin];
+        t_physical_tile_type_ptr new_type = physical_tile_type(block_loc);
+        int new_width_offset = new_type->pin_width_offset[new_pin];
+        int new_height_offset = new_type->pin_height_offset[new_pin];
+
+        t_physical_tile_type_ptr old_type = physical_tile_type(pl_moved_block.old_loc);
+        int old_width_offset = new_width_offset;
+        int old_height_offset = new_height_offset;
+        if (old_type != new_type || pl_moved_block.old_loc.sub_tile != pl_moved_block.new_loc.sub_tile) {
+            int old_pin = get_physical_pin_at_sub_tile_location(old_type,
+                                                                cluster_ctx.clb_nlist.block_type(blk),
+                                                                pl_moved_block.old_loc.sub_tile,
+                                                                cluster_ctx.clb_nlist.pin_logical_index(blk_pin));
+            old_width_offset = old_type->pin_width_offset[old_pin];
+            old_height_offset = old_type->pin_height_offset[old_pin];
+        }
 
         //Incremental bounding box update
         update_bb_(net,
-                   {pl_moved_block.old_loc.x + pin_width_offset,
-                    pl_moved_block.old_loc.y + pin_height_offset,
+                   {pl_moved_block.old_loc.x + old_width_offset,
+                    pl_moved_block.old_loc.y + old_height_offset,
                     pl_moved_block.old_loc.layer},
-                   {pl_moved_block.new_loc.x + pin_width_offset,
-                    pl_moved_block.new_loc.y + pin_height_offset,
+                   {pl_moved_block.new_loc.x + new_width_offset,
+                    pl_moved_block.new_loc.y + new_height_offset,
                     pl_moved_block.new_loc.layer});
     }
 }

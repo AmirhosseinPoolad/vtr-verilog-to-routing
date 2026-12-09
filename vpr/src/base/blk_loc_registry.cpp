@@ -259,8 +259,8 @@ void BlkLocRegistry::apply_move_blocks(const t_pl_blocks_to_be_moved& blocks_aff
         // get physical tile type of the new location
         t_physical_tile_type_ptr new_type = device_ctx.grid.get_physical_type({new_loc.x, new_loc.y, new_loc.layer});
 
-        // if physical tile type of old location does not equal physical tile type of new location, sync the new physical pins
-        if (old_type != new_type) {
+        // if physical tile type or sub-tile changed, sync the new physical pins (which can differ in pin_width_offset/pin_height_offset)
+        if (old_type != new_type || old_loc.sub_tile != new_loc.sub_tile) {
             place_sync_external_block_connections(blk);
         } else {
             update_pin_locs_(blk, new_type);
@@ -313,8 +313,8 @@ void BlkLocRegistry::revert_move_blocks(const t_pl_blocks_to_be_moved& blocks_af
         // get physical tile type of the new location
         t_physical_tile_type_ptr new_type = device_ctx.grid.get_physical_type({new_loc.x, new_loc.y, new_loc.layer});
 
-        // if physical tile type of old location does not equal physical tile type of new location, sync the new physical pins
-        if (old_type != new_type) {
+        // if physical tile type or sub-tile changed, sync the physical pins back
+        if (old_type != new_type || old_loc.sub_tile != new_loc.sub_tile) {
             place_sync_external_block_connections(blk);
         } else {
             update_pin_locs_(blk, old_type);

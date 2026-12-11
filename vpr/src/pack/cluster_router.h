@@ -234,6 +234,7 @@ class ClusterRouter {
     ClusterRouter()
         : lb_type_graph_(nullptr)
         , valid_feedback_pins_(nullptr)
+        , nets_leaving_molecule_(nullptr)
         , explore_id_index_(0)
         , lb_type_(nullptr)
         , pres_con_fac_(0.0f)
@@ -257,6 +258,7 @@ class ClusterRouter {
     ClusterRouter(const LbTypeRRGraph& lb_type_graph,
                   t_logical_block_type_ptr type,
                   const std::unordered_set<int>& valid_feedback_pins,
+                  const vtr::vector<AtomNetId, bool>* nets_leaving_molecule = nullptr,
                   bool enable_hot_start = false);
 
     /**
@@ -440,13 +442,12 @@ class ClusterRouter {
      *
      *  @param exp_node                  The node currently being explored.
      *  @param net_fanout                The fanout of the net being routed.
-     *  @param target_is_internal_sink   True if the sink we are currently
-     *                                   routing toward lives inside this
-     *                                   cluster
+     *  @param needs_general_routing     True if the connection needs general routing
+     *                                   (see expand_edges_).
      */
     void expand_node_(const t_expansion_node& exp_node,
                       int net_fanout,
-                      bool target_is_internal_sink);
+                      bool needs_general_routing);
 
     /**
      * @brief Explore the given node popped from the priority queue using all
@@ -457,13 +458,12 @@ class ClusterRouter {
      *
      *  @param exp_node                  The node currently being explored.
      *  @param net_fanout                The fanout of the net being routed.
-     *  @param target_is_internal_sink   True if the sink we are currently
-     *                                   routing toward lives inside this
-     *                                   cluster.
+     *  @param needs_general_routing     True if the connection needs general routing
+     *                                   (see expand_edges_).
      */
     void expand_node_all_modes_(const t_expansion_node& exp_node,
                                 int net_fanout,
-                                bool target_is_internal_sink);
+                                bool needs_general_routing);
 
     /**
      * @brief Explore all edges of an expansion node and insert connected nodes
@@ -473,14 +473,15 @@ class ClusterRouter {
      *  @param cur_inode                 The node that is being explored.
      *  @param cur_cost                  The cost of the node that is being explored.
      *  @param net_fanout                The fanout of the net being routed.
-     *  @param target_is_internal_sink   True iff the sink is inside this cluster;
-     *                                   gates feedback through Fc_out==0 output pins.
+     *  @param needs_general_routing     True if the connection needs general routing
+     *                                   (a sink inside this cluster, or outside the
+     *                                   driver's molecule): no Fc_out == 0 output pins.
      */
     void expand_edges_(int mode,
                        LbRRNodeId cur_inode,
                        float cur_cost,
                        int net_fanout,
-                       bool target_is_internal_sink);
+                       bool needs_general_routing);
 
     /**
      * @brief Determine if a completed route is valid.
@@ -540,6 +541,13 @@ class ClusterRouter {
 
     /// @brief Pointer to physical intra-logic cluster_ctx.blocks type rr graph.
     const LbTypeRRGraph* lb_type_graph_;
+
+    /// @brief Per atom net: true if the net has a sink outside its driver's
+    ///        molecule. Such a net cannot leave the cluster through an
+    ///        Fc_out == 0 output pin: only a <direct> leaves through those, and
+    ///        a <direct> reaches only the next block of the driver's chain.
+    ///        Owned by ClusterLegalizer; nullptr disables the check.
+    const vtr::vector<AtomNetId, bool>* nets_leaving_molecule_;
 
     /// @brief Top-level output pins with Fc_out > 0 for this block type; pointer
     ///        into the map owned by ClusterLegalizer, valid for packing lifetime.

@@ -105,12 +105,13 @@ LegalizationCluster::LegalizationCluster(t_logical_block_type_ptr cluster_type,
                                          int cluster_mode,
                                          const std::vector<LbTypeRRGraph>& lb_type_rr_graphs,
                                          const std::unordered_set<int>& valid_feedback_pins,
+                                         const vtr::vector<AtomNetId, bool>* nets_leaving_molecule,
                                          bool enable_router_hot_start)
     : pb(new t_pb)
     , type(cluster_type)
     , pr(PartitionRegion())
     , noc_grp_id(NocGroupId::INVALID())
-    , cluster_router(lb_type_rr_graphs[cluster_type->index], cluster_type, valid_feedback_pins, enable_router_hot_start)
+    , cluster_router(lb_type_rr_graphs[cluster_type->index], cluster_type, valid_feedback_pins, nets_leaving_molecule, enable_router_hot_start)
     , placement_stats(alloc_and_load_cluster_placement_stats(cluster_type, cluster_mode)) {
 
     pb->pb_graph_node = cluster_type->pb_graph_head;
@@ -1306,6 +1307,7 @@ ClusterLegalizer::start_new_cluster(PackMoleculeId molecule_id,
                    ("Logical block type not found in feedback pin map: " + std::string(cluster_type->name)).c_str());
     LegalizationCluster new_cluster(cluster_type, cluster_mode, lb_type_rr_graphs_,
                                     valid_feedback_pins_by_type_[cluster_type->index],
+                                    &nets_leaving_molecule_,
                                     enable_cluster_router_hot_start_);
 
     // Try to pack the molecule into the new_cluster.
@@ -1551,6 +1553,34 @@ ClusterLegalizer::ClusterLegalizer(const AtomNetlist& atom_netlist,
     }
 
     init_feedback_pin_sets(logical_block_types);
+    init_nets_leaving_molecule(atom_netlist, prepacker);
+}
+
+void ClusterLegalizer::init_nets_leaving_molecule(const AtomNetlist& atom_netlist, const Prepacker& prepacker) {
+    nets_leaving_molecule_.clear();
+    nets_leaving_molecule_.resize(atom_netlist.nets().size(), false);
+    for (AtomNetId net_id : atom_netlist.nets()) {
+        AtomPinId driver_pin = atom_netlist.net_driver(net_id);
+        if (!driver_pin.is_valid()) {
+            continue;
+        }
+        // A long chain is split into several molecules of one chain: a sink in another
+        // molecule of the driver's chain is reached through the chain's <direct>.
+        PackMoleculeId driver_molecule = prepacker.get_atom_molecule(atom_netlist.pin_block(driver_pin));
+        const t_pack_molecule& driver_mol = prepacker.get_molecule(driver_molecule);
+        for (AtomPinId sink_pin : atom_netlist.net_sinks(net_id)) {
+            PackMoleculeId sink_molecule = prepacker.get_atom_molecule(atom_netlist.pin_block(sink_pin));
+            if (sink_molecule == driver_molecule) {
+                continue;
+            }
+            const t_pack_molecule& sink_mol = prepacker.get_molecule(sink_molecule);
+            if (driver_mol.is_chain() && sink_mol.is_chain() && driver_mol.chain_id == sink_mol.chain_id) {
+                continue;
+            }
+            nets_leaving_molecule_[net_id] = true;
+            break;
+        }
+    }
 }
 
 void ClusterLegalizer::init_feedback_pin_sets(const std::vector<t_logical_block_type>& logical_block_types) {

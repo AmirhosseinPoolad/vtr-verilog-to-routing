@@ -112,6 +112,8 @@ struct LegalizationCluster {
      *  @param lb_type_rr_graphs         The RR-graphs for each cluster type.
      *  @param valid_feedback_pins       Pre-computed feedback-pin set for this type;
      *                                   owned by ClusterLegalizer, must outlive this cluster.
+     *  @param nets_leaving_molecule     Per atom net, whether it has a sink outside its
+     *                                   driver's molecule; owned by ClusterLegalizer.
      *  @param enable_router_hot_start   Forwarded to ClusterRouter; enables hot-start
      *                                   routing on each try_intra_lb_route call.
      */
@@ -119,6 +121,7 @@ struct LegalizationCluster {
                         int cluster_mode,
                         const std::vector<LbTypeRRGraph>& lb_type_rr_graphs,
                         const std::unordered_set<int>& valid_feedback_pins,
+                        const vtr::vector<AtomNetId, bool>* nets_leaving_molecule,
                         bool enable_router_hot_start = false);
 
     /// @brief A list of the molecules in the cluster. By design, a cluster will
@@ -615,6 +618,9 @@ class ClusterLegalizer {
     ///        Called once by the constructor.
     void init_feedback_pin_sets(const std::vector<t_logical_block_type>& logical_block_types);
 
+    /// @brief Fills nets_leaving_molecule_ from the prepacker's molecules.
+    void init_nets_leaving_molecule(const AtomNetlist& atom_netlist, const Prepacker& prepacker);
+
     /// @brief The routing resource graph of each logical block type, indexed by
     ///        type index. Declared before the clusters since their routers
     ///        reference these graphs.
@@ -661,6 +667,10 @@ class ClusterLegalizer {
     /// @brief Per-type set of top-level output pin indices with Fc_out > 0.
     ///        Indexed by t_logical_block_type::index.
     std::vector<std::unordered_set<int>> valid_feedback_pins_by_type_;
+
+    /// @brief Per atom net: true if it has a sink outside its driver's molecule.
+    ///        Such nets must leave a cluster through general routing (Fc_out > 0).
+    vtr::vector<AtomNetId, bool> nets_leaving_molecule_;
 
     /// @brief The current legalization strategy of the cluster legalizer.
     ClusterLegalizationStrategy cluster_legalization_strategy_;

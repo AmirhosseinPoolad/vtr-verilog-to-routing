@@ -117,10 +117,12 @@ static bool is_route_mode_compatible(const t_lb_trace& rt,
 ClusterRouter::ClusterRouter(const LbTypeRRGraph& lb_type_graph,
                              t_logical_block_type_ptr type,
                              const std::unordered_set<int>& valid_feedback_pins,
+                             const vtr::vector<AtomNetId, bool>* nets_leaving_molecule,
                              bool enable_hot_start) {
     lb_type_graph_ = &lb_type_graph;
     lb_type_ = type;
     valid_feedback_pins_ = &valid_feedback_pins;
+    nets_leaving_molecule_ = nets_leaving_molecule;
 
     size_t size = lb_type_graph.num_nodes();
     lb_rr_node_stats_.resize(size);
@@ -420,8 +422,15 @@ bool ClusterRouter::try_expand_nodes_(const t_intra_lb_net& lb_net,
     // back in" through inter-cluster routing (the feedback case). For a genuinely
     // external sink (terminals[itarget] == ext_sink_inode), the signal is supposed
     // to leave the cluster, so we do not impose the constraint.
+    //
+    // A net leaving the cluster to a sink outside its driver's molecule (e.g. a
+    // carry chain's carry out used by ordinary logic) needs general routing too:
+    // through an Fc_out == 0 pin it would reach only a <direct>'s target, and
+    // check_netlist's external-directs check would reject the clustering.
     const LbRRNodeId ext_sink_inode = lb_type_graph_->ext_sink_node();
     const bool target_is_internal_sink = (lb_net.terminals[itarget] != ext_sink_inode);
+    const bool needs_general_routing = target_is_internal_sink
+                                       || (nets_leaving_molecule_ != nullptr && (*nets_leaving_molecule_)[lb_net.atom_net_id]);
 
     do {
         if (pq_.empty()) {
@@ -458,9 +467,9 @@ bool ClusterRouter::try_expand_nodes_(const t_intra_lb_net& lb_net,
                 explored_node_tb_[exp_inode].prev_index = exp_node->prev_index;
                 if (exp_inode != lb_net.terminals[itarget]) {
                     if (!try_other_modes) {
-                        expand_node_(*exp_node, lb_net.terminals.size() - 1, target_is_internal_sink);
+                        expand_node_(*exp_node, lb_net.terminals.size() - 1, needs_general_routing);
                     } else {
-                        expand_node_all_modes_(*exp_node, lb_net.terminals.size() - 1, target_is_internal_sink);
+                        expand_node_all_modes_(*exp_node, lb_net.terminals.size() - 1, needs_general_routing);
                     }
                 }
             }
@@ -1179,15 +1188,15 @@ void ClusterRouter::expand_edges_(int mode,
                                   LbRRNodeId cur_inode,
                                   float cur_cost,
                                   int net_fanout,
-                                  bool target_is_internal_sink) {
+                                  bool needs_general_routing) {
     const LbTypeRRGraph& lb_type_graph = *lb_type_graph_;
     t_expansion_node enode;
 
-    // Block feedback routing through Fc_out == 0 top-level output pins: such a
-    // pin cannot drive any inter-cluster wire, so the signal cannot physically
-    // loop back to an in-cluster sink. Only applied when the target sink is
-    // inside this cluster; genuine external-sink targets are out of scope.
-    if (target_is_internal_sink) {
+    // Block routing through Fc_out == 0 top-level output pins when the connection
+    // needs general routing: such a pin cannot drive any inter-cluster wire, so
+    // the signal can neither loop back to an in-cluster sink nor reach a sink
+    // outside its molecule (only a <direct> to the next block of a chain).
+    if (needs_general_routing) {
         const t_pb_graph_pin* pb_pin = lb_type_graph.pb_graph_pin(cur_inode);
         const bool is_top_level_output_pin = (pb_pin != nullptr
                                               && pb_pin->port != nullptr
@@ -1244,7 +1253,7 @@ void ClusterRouter::expand_edges_(int mode,
 
 void ClusterRouter::expand_node_(const t_expansion_node& exp_node,
                                  int net_fanout,
-                                 bool target_is_internal_sink) {
+                                 bool needs_general_routing) {
     LbRRNodeId cur_node = exp_node.node_index;
     float cur_cost = exp_node.cost;
     int mode = lb_rr_node_stats_[cur_node].mode;
@@ -1252,12 +1261,12 @@ void ClusterRouter::expand_node_(const t_expansion_node& exp_node,
         mode = 0;
     }
 
-    expand_edges_(mode, cur_node, cur_cost, net_fanout, target_is_internal_sink);
+    expand_edges_(mode, cur_node, cur_cost, net_fanout, needs_general_routing);
 }
 
 void ClusterRouter::expand_node_all_modes_(const t_expansion_node& exp_node,
                                            int net_fanout,
-                                           bool target_is_internal_sink) {
+                                           bool needs_general_routing) {
     const LbTypeRRGraph& lb_type_graph = *lb_type_graph_;
 
     LbRRNodeId cur_inode = exp_node.node_index;
@@ -1287,7 +1296,7 @@ void ClusterRouter::expand_node_all_modes_(const t_expansion_node& exp_node,
             continue;
         }
 
-        expand_edges_(mode, cur_inode, cur_cost, net_fanout, target_is_internal_sink);
+        expand_edges_(mode, cur_inode, cur_cost, net_fanout, needs_general_routing);
     }
 }
 

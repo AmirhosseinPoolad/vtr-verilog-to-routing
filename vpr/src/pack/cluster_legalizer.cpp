@@ -1560,25 +1560,24 @@ void ClusterLegalizer::init_feedback_pin_sets(const std::vector<t_logical_block_
         if (lb_type.pb_graph_head == nullptr || lb_type.equivalent_tiles.empty()) {
             continue; // empty set: router rejects all feedback pins (safe default)
         }
-        // Collect physical-tile pin indices with Fc_out > 0 on any equivalent tile.
-        std::unordered_set<int> non_zero_fc_pins;
+        // A pin is valid if it has Fc_out > 0 on any equivalent tile. Physical pin
+        // numbers differ between tiles (sub-tile offsets, other sub-tiles' pins), so
+        // each tile is checked with its own logical->physical mapping.
+        const t_pb_graph_node* pb_head = lb_type.pb_graph_head;
         for (const t_physical_tile_type* tile : lb_type.equivalent_tiles) {
+            std::unordered_set<int> non_zero_fc_pins;
             for (const t_fc_specification& fc_spec : tile->fc_specs) {
                 if (fc_spec.fc_value > 0) {
                     non_zero_fc_pins.insert(fc_spec.pins.begin(), fc_spec.pins.end());
                 }
             }
-        }
-        // All equivalent tiles share the same logical->physical pin mapping,
-        // so equivalent_tiles[0] is a valid translation reference.
-        const t_pb_graph_node* pb_head = lb_type.pb_graph_head;
-        t_physical_tile_type_ptr tile = lb_type.equivalent_tiles[0];
-        for (int iport = 0; iport < pb_head->num_output_ports; iport++) {
-            for (int ipin = 0; ipin < pb_head->num_output_pins[iport]; ipin++) {
-                const t_pb_graph_pin* pb_pin = &pb_head->pins_by_output_port[iport][ipin];
-                int phys_pin = get_physical_pin(tile, &lb_type, pb_pin->pin_count_in_cluster);
-                if (non_zero_fc_pins.count(phys_pin)) {
-                    valid_set.insert(pb_pin->pin_count_in_cluster);
+            for (int iport = 0; iport < pb_head->num_output_ports; iport++) {
+                for (int ipin = 0; ipin < pb_head->num_output_pins[iport]; ipin++) {
+                    const t_pb_graph_pin* pb_pin = &pb_head->pins_by_output_port[iport][ipin];
+                    int phys_pin = get_physical_pin(tile, &lb_type, pb_pin->pin_count_in_cluster);
+                    if (non_zero_fc_pins.count(phys_pin)) {
+                        valid_set.insert(pb_pin->pin_count_in_cluster);
+                    }
                 }
             }
         }
